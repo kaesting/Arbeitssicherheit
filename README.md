@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/35891960/README.md)
 # Arbeitssicherheitskonzept
 
 Web-App für Gefährdungsbeurteilung, Arbeitsanweisungen und Unterweisungen in einem landwirtschaftlichen Betrieb mit Ackerbau und Rinderhaltung. Berücksichtigt den Jugendarbeitsschutz für Auszubildende unter 18 Jahren. Zu jeder Unterweisung gibt es einen Verständnistest mit fünf Fragen (bestanden ab vier richtigen Antworten), dessen Ergebnis im Nachweis gespeichert wird.
@@ -23,7 +22,7 @@ Bei einem öffentlichen Repository ist die Seite für alle sichtbar. Sie enthäl
 - Unterweisungen mit Fälligkeit, Verständnistest und Praktischer Einweisung
 - Mitarbeiter im Verzeichnis (erster Unterreiter): Personen mit Funktion (Betriebsleitung, Auszubildende/r, Teilzeit, Vollzeit, Aushilfe, Familienangehörige/r) und Tätigkeiten je Person (alle Themen, Stall, Feld oder eigene Auswahl)
 - Jugendschutz: Fristen aus Geburtsdatum und Beschäftigungsbeginn, Arbeitszeit-Kontrolle für Jugendliche
-- Prüffristen für Geräte, Einrichtungen und arbeitsmedizinische Vorsorge
+- Prüffristen für Geräte, Einrichtungen und arbeitsmedizinische Vorsorge, dazu alle Maschinen aus dem Verzeichnis (Prüfdatum und Intervall an beiden Stellen änderbar)
 - Verzeichnisse: Gefahrstoffe, Maschinen, Besucher und Fremdfirmen
 - Ersthelfer, Betreuungsmodell und Notfallaushang zum Ausdrucken
 - Meldungen: Unfälle und Beinaheunfälle (Verbandbuch), vollständig bearbeitbar. Ein Thema in der Meldung macht die Unterweisung wieder fällig. Nach fünf Jahren schlägt die App das Löschen vor.

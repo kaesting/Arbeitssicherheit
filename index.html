@@ -92,6 +92,11 @@ ul.todo li:first-child{border-top:0}
 .bergrp .chev{width:1em;color:var(--accent)}
 @media(max-width:560px){.bergrp{flex-wrap:wrap;row-gap:0}.bergrp .bcount{flex-basis:100%;margin:0 0 6px 1.4em}}
 .bergrp .bcount{margin-left:auto;font-size:.8rem;text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)}
+details.prd>summary{cursor:pointer;list-style:none}
+details.prd>summary::-webkit-details-marker{display:none}
+details.prd>summary::before{content:"▸";color:var(--accent);margin-right:8px}
+details.prd[open]>summary::before{content:"▾"}
+details.prd>summary h3{flex:1;min-width:0}
 ul.todo li{flex-wrap:wrap}
 ul.todo .what{flex:1;min-width:0}
 @media(max-width:560px){ul.todo .what{flex:1 1 100%}}
@@ -635,10 +640,12 @@ function viewUebersicht(){
       if(bad)items.push({sev:1,tab:"arbeitszeit",txt:"Arbeitszeit prüfen: "+p.name,chip:pill("ban",bad+" Hinweis"+(bad>1?"e":""))});}});
   var gm=state.gs.filter(function(g){return !g.sdb||!g.ba;}).length;
   if(gm)items.push({sev:2,tab:"verzeichnis",txt:"Gefahrstoffverzeichnis: "+gm+(gm>1?" Stoffe":" Stoff")+" ohne Sicherheitsdatenblatt oder Betriebsanweisung",chip:pill("warn","ergänzen")});
+  var maTab=tabAus("pruefungen")?"verzeichnis":"pruefungen";
   state.ma.forEach(function(m){var i=pruefInfo({letzte:m.letzte,monate:Number(m.monate)||12});
-    if(i.st==="ueberfaellig")items.push({sev:1,tab:"verzeichnis",txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
-    else if(i.st==="bald")items.push({sev:2,tab:"verzeichnis",txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
-    else if(i.st==="offen")items.push({sev:2,tab:"verzeichnis",txt:"Prüfung Maschine: "+m.name,chip:pill("warn","kein Prüfdatum")});});
+    if(i.st==="ueberfaellig"||i.st==="offen")nPr++;
+    if(i.st==="ueberfaellig")items.push({sev:1,tab:maTab,txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
+    else if(i.st==="bald")items.push({sev:2,tab:maTab,txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
+    else if(i.st==="offen")items.push({sev:2,tab:maTab,txt:"Prüfung Maschine: "+m.name,chip:pill("warn","kein Prüfdatum")});});
   if(!state.eh.length)items.push({sev:1,tab:"verzeichnis",txt:"Kein Ersthelfer eingetragen",chip:pill("ban","fehlt")});
   else{var gh=state.eh.filter(function(e){var s=ehInfo(e).st;return s==="ok"||s==="bald";}).length;
     if(!gh)items.push({sev:1,tab:"verzeichnis",txt:"Keine gültige Ersthelfer-Ausbildung",chip:pill("ban","überfällig")});
@@ -1102,28 +1109,32 @@ var PRUEF_VORSCHLAG=[
  ["Güllelager und Silo: Abdeckungen, Geländer, Randsicherung",12],["Fanggitter, Treibgänge, Fixierstand",12],["Ersthelfer: Auffrischung",24],
  ["Arbeitsmedizinische Vorsorge Lärm (je Person, mit Betriebsarzt klären)",36],["Arbeitsmedizinische Vorsorge Pflanzenschutz (je Person, mit Betriebsarzt klären)",36],["Impfstatus: Tetanus, FSME (je Person)",60],
  ["Photovoltaikanlage durch Fachbetrieb prüfen",48],["Verladerampe und Treibgang",12],["Dünger- und Kraftstofflager: Abschluss, Löschmittel, Auffangwannen",12],["Schutzausrüstung (PSA): Bestand und Zustand",12]];
-function setPruef(x,patch){return guard(function(){var n=Object.assign({},x,patch);delete n.id;return state.db.doc("pruefungen/"+x.id).set(n);});}
+function setPruef(x,patch){
+  if(x.__ma){var m=Object.assign({},x.m);delete m.id;if(patch.letzte!==undefined)m.letzte=patch.letzte;if(patch.monate!==undefined)m.monate=patch.monate;return guard(function(){return state.db.doc("maschinen/"+x.id).set(m);});}
+  return guard(function(){var n=Object.assign({},x,patch);delete n.id;return state.db.doc("pruefungen/"+x.id).set(n);});}
 function viewPruefungen(){
   var dis=!state.canWrite;
-  var list=state.pruef.slice().sort(function(a,b){var da=pruefInfo(a).due||"0000",db2=pruefInfo(b).due||"0000";return da<db2?-1:(da>db2?1:0);});
+  var maL=state.ma.map(function(m){return {id:m.id,__ma:true,name:(m.name||"")+(m.pruefart?" · "+m.pruefart:""),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
+  var list=state.pruef.concat(maL).sort(function(a,b){var da=pruefInfo(a).due||"0000",db2=pruefInfo(b).due||"0000";return da<db2?-1:(da>db2?1:0);});
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
   var missing=PRUEF_VORSCHLAG.filter(function(v){return !present[v[0]];});
   return h("div",null,
-    h("p",{class:"muted"},"Hier stehen wiederkehrende Prüfungen von Geräten, Einrichtungen und Schutzausrüstung mit Fälligkeit. Die Intervalle der Vorschlagsliste sind Richtwerte. Für die arbeitsmedizinische Vorsorge (Pflicht- und Angebotsvorsorge) lege je Person einen eigenen Eintrag an und kläre Art und Intervall mit dem Betriebsarzt. Maßgeblich sind Herstellerangaben, Prüfplaketten, Vorschriften und deine Gefährdungsbeurteilung."),
+    h("p",{class:"muted"},"Hier stehen wiederkehrende Prüfungen von Geräten, Einrichtungen und Schutzausrüstung mit Fälligkeit, dazu alle Maschinen aus dem Verzeichnis. Maschinen legst du im Verzeichnis unter Maschinen an, Prüfdatum und Intervall kannst du hier und dort ändern. Die Intervalle der Vorschlagsliste sind Richtwerte. Für die arbeitsmedizinische Vorsorge (Pflicht- und Angebotsvorsorge) lege je Person einen eigenen Eintrag an und kläre Art und Intervall mit dem Betriebsarzt. Maßgeblich sind Herstellerangaben, Prüfplaketten, Vorschriften und deine Gefährdungsbeurteilung."),
     list.length?list.map(function(x){
       var i=pruefInfo(x),ms=[3,6,12,24,36,48,60];if(ms.indexOf(x.monate)<0&&x.monate)ms.push(x.monate);ms.sort(function(a,b){return a-b;});
-      return h("div",{class:"person"},
-        h("div",{class:"person-h"},h("h3",null,x.name),pruefChip(i)),
+      return h("details",{class:"person prd",open:state.open.has("pr-"+x.id),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add("pr-"+x.id);else state.open.delete("pr-"+x.id);}},
+        h("summary",{class:"person-h"},h("h3",null,x.name),x.__ma?pill("plain","Maschine"):null,pruefChip(i)),
         h("div",{style:"padding:12px 14px;display:flex;flex-direction:column;gap:12px"},
           h("div",{class:"grid2"},
             h("label",{class:"f"},"Zuletzt geprüft am",h("input",{type:"date",id:"pr-d-"+x.id,value:x.letzte||"",disabled:dis,onchange:function(e){setPruef(x,{letzte:e.target.value});}})),
             h("label",{class:"f"},"Wiederholen alle",h("select",{id:"pr-m-"+x.id,value:String(x.monate||12),disabled:dis,onchange:function(e){setPruef(x,{monate:Number(e.target.value)});}},ms.map(function(m){return h("option",{value:String(m)},m+" Monate");}))),
-            h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"pr-n-"+x.id,value:x.name,disabled:dis,onchange:function(e){var v=e.target.value.trim();if(v)setPruef(x,{name:v});}})),
-            h("label",{class:"f"},"Verantwortlich oder Prüfstelle",h("input",{type:"text",id:"pr-v-"+x.id,value:x.verantwortlich||"",disabled:dis,onchange:function(e){setPruef(x,{verantwortlich:e.target.value.trim()});}}))),
+            x.__ma?null:h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"pr-n-"+x.id,value:x.name,disabled:dis,onchange:function(e){var v=e.target.value.trim();if(v)setPruef(x,{name:v});}})),
+            x.__ma?null:h("label",{class:"f"},"Verantwortlich oder Prüfstelle",h("input",{type:"text",id:"pr-v-"+x.id,value:x.verantwortlich||"",disabled:dis,onchange:function(e){setPruef(x,{verantwortlich:e.target.value.trim()});}}))),
           h("div",{class:"row"},
             h("button",{class:"btn sm",disabled:dis,onclick:function(){setPruef(x,{letzte:today()});}},"Heute geprüft"),
-            dis?null:(state.confirmDel===x.id?h("button",{class:"btn danger sm",onclick:function(){state.confirmDel=null;guard(function(){return state.db.doc("pruefungen/"+x.id).delete();});}},"Wirklich löschen"):h("button",{class:"btn ghost sm",onclick:function(){state.confirmDel=x.id;render();}},"Löschen")))));
-    }):h("div",{class:"empty"},"Noch keine Prüffristen. Übernimm die Vorschlagsliste oder lege eigene an."),
+            (x.__ma&&!tabAus("verzeichnis"))?h("button",{class:"btn ghost sm",onclick:function(){state.vz="masch";go("verzeichnis");window.scrollTo(0,0);}},"In Maschinen bearbeiten"):null,
+            (dis||x.__ma)?null:(state.confirmDel===x.id?h("button",{class:"btn danger sm",onclick:function(){state.confirmDel=null;guard(function(){return state.db.doc("pruefungen/"+x.id).delete();});}},"Wirklich löschen"):h("button",{class:"btn ghost sm",onclick:function(){state.confirmDel=x.id;render();}},"Löschen")))));
+    }):h("div",{class:"empty"},"Noch keine Prüffristen. Übernimm die Vorschlagsliste, lege eigene an oder trage Maschinen im Verzeichnis ein."),
     h("section",{class:"block",style:"margin-top:18px"},h("h2",null,"Prüfung hinzufügen"),
       h("div",{class:"grid2"},
         h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"npr-name",value:state.newPr||"",disabled:dis,oninput:function(e){state.newPr=e.target.value;},onchange:function(e){state.newPr=e.target.value;}})),
