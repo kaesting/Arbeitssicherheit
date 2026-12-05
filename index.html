@@ -1148,6 +1148,29 @@ function addGroup(name){
   setStamm({pgruppen:gs}).then(function(){if(!state.err){state.ngName="";state.open.add("pg-"+gKey(name));flash("Gruppe angelegt.");}else window.scrollTo(0,0);});
 }
 function delGroup(k){var gs=(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;});setStamm({pgruppen:gs});}
+async function dissolveGroup(k,delEntries){
+  await guard(async function(){
+    for(var i=0;i<state.pruef.length;i++){var x=state.pruef[i];if(gKey(x.gruppe)!==k)continue;
+      if(delEntries)await state.db.doc("pruefungen/"+x.id).delete();
+      else{var r=Object.assign({},x);delete r.id;r.gruppe="";await state.db.doc("pruefungen/"+x.id).set(r);}}
+    for(var j=0;j<state.ma.length;j++){var m=state.ma[j];if(gKey(m.pruefart)!==k)continue;var q=Object.assign({},m);delete q.id;q.pruefart="";await state.db.doc("maschinen/"+m.id).set(q);}
+    var d=Object.assign({},state.stamm,{pgruppen:(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;})});
+    await state.db.doc("betrieb/stamm").set(d);
+  });
+  if(!state.err){state.confirmGrp=null;state.open.delete("pg-"+k);flash(delEntries?"Gruppe mit Einträgen gelöscht.":"Gruppe aufgelöst. Die Einträge bleiben unter Weitere Prüfungen.");}
+}
+function grpRemove(g,k,L){
+  if(!state.canWrite)return null;
+  var nE=L.filter(function(x){return !x.__ma;}).length,nM=L.length-nE;
+  if(!L.length)return h("div",{class:"row"},h("span",{class:"small muted"},"Noch keine Einträge."),h("button",{class:"btn ghost sm",onclick:function(){dissolveGroup(k,false);}},"Gruppe entfernen"));
+  if(state.confirmGrp!==k)return h("div",{class:"row"},h("button",{class:"btn ghost sm",onclick:function(){state.confirmGrp=k;render();}},"Gruppe entfernen"));
+  return h("div",{class:"stack"},
+    h("div",{class:"small muted"},"Maschinen bleiben immer im Verzeichnis erhalten, sie verlieren nur die Zuordnung zu dieser Gruppe."),
+    h("div",{class:"row"},
+      h("button",{class:"btn sm",onclick:function(){dissolveGroup(k,false);}},"Nur Gruppe auflösen, Einträge bleiben"),
+      nE?h("button",{class:"btn danger sm",onclick:function(){dissolveGroup(k,true);}},"Gruppe und "+nE+(nE>1?" Einträge":" Eintrag")+" löschen"):null,
+      h("button",{class:"btn ghost sm",onclick:function(){state.confirmGrp=null;render();}},"Abbrechen")));
+}
 function grpAdd(g,k,L){
   var mo=L.length?(Number(L[0].monate)||12):(GMONATE[k]||12),dis=!state.canWrite;if(dis)return null;
   state.ga=state.ga||{};
@@ -1156,7 +1179,7 @@ function grpAdd(g,k,L){
   return h("div",{class:"grp-add"},
     h("div",{class:"row"},inp,h("button",{class:"btn sm",onclick:function(){addToGroup(g,state.ga[k],mo);}},"Eintrag hinzufügen")),
     free.length?h("select",{onchange:function(e){var v=e.target.value;if(v)assignMachine(g,v,mo);}},[h("option",{value:""},"Maschine aus dem Verzeichnis zuordnen …")].concat(free.map(function(m){return h("option",{value:m.id},m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""));}))):null,
-    L.length===0?h("div",{class:"row"},h("span",{class:"small muted"},"Noch keine Einträge."),(state.stamm.pgruppen||[]).some(function(q){return gKey(q)===k;})?h("button",{class:"btn ghost sm",onclick:function(){delGroup(k);}},"Gruppe entfernen"):null):null);
+    grpRemove(g,k,L));
 }
 function pGruppen(list){var b=gLabels(list);return Object.keys(b).map(function(k){return b[k];});}
 function renderPruefList(list,card){
@@ -1233,7 +1256,6 @@ function viewPruefungen(){
             (x.__ma&&!tabAus("verzeichnis"))?h("button",{class:"btn ghost sm",onclick:function(){state.vz="masch";go("verzeichnis");window.scrollTo(0,0);}},"In Maschinen bearbeiten"):null,
             (dis||x.__ma)?null:(state.confirmDel===x.id?h("button",{class:"btn danger sm",onclick:function(){state.confirmDel=null;guard(function(){return state.db.doc("pruefungen/"+x.id).delete();});}},"Wirklich löschen"):h("button",{class:"btn ghost sm",onclick:function(){state.confirmDel=x.id;render();}},"Löschen")))));
     }):h("div",{class:"empty"},"Noch keine Prüffristen. Übernimm die Vorschlagsliste, lege eigene an oder trage Maschinen im Verzeichnis ein."),
-    dis?null:multiForm(dis),
     h("section",{class:"block",style:"margin-top:18px"},h("h2",null,"Prüfung hinzufügen"),
       h("div",{class:"grid2"},
         h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"npr-name",value:state.newPr||"",disabled:dis,oninput:function(e){state.newPr=e.target.value;},onchange:function(e){state.newPr=e.target.value;}})),
