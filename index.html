@@ -652,7 +652,7 @@ function viewUebersicht(){
   var gm=state.gs.filter(function(g){return !g.sdb||!g.ba;}).length;
   if(gm)items.push({sev:2,tab:"verzeichnis",txt:"Gefahrstoffverzeichnis: "+gm+(gm>1?" Stoffe":" Stoff")+" ohne Sicherheitsdatenblatt oder Betriebsanweisung",chip:pill("warn","ergänzen")});
   var maTab=tabAus("pruefungen")?"verzeichnis":"pruefungen";
-  state.ma.forEach(function(m){var i=pruefInfo({letzte:m.letzte,monate:Number(m.monate)||12});
+  state.ma.forEach(function(m){if(m.pf===false)return;var i=pruefInfo({letzte:m.letzte,monate:Number(m.monate)||12});
     if(i.st==="ueberfaellig"||i.st==="offen")nPr++;
     if(i.st==="ueberfaellig")items.push({sev:1,tab:maTab,txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
     else if(i.st==="bald")items.push({sev:2,tab:maTab,txt:"Prüfung Maschine: "+m.name,chip:pruefChip(i)});
@@ -1124,24 +1124,28 @@ function datalist(id,arr){return h("datalist",{id:id},arr.map(function(v){return
 var GALIAS={"hu":"hauptuntersuchung","hauptuntersuchung":"hauptuntersuchung","hauptuntersuchung hu":"hauptuntersuchung","uvv":"uvv","uvv-prüfung":"uvv","uvv prüfung":"uvv","sp":"sicherheitsprüfung","sicherheitsprüfung":"sicherheitsprüfung","gerätekontrolle":"gerätekontrolle","spritzenprüfung":"gerätekontrolle"};
 function gKey(g){var t=String(g||"").toLowerCase().replace(/\s+/g," ").trim();var m=t.match(/^(.*?)\s*\((.*)\)\s*$/);if(m&&m[1])t=m[1].trim();return GALIAS[t]||t;}
 function gLabels(list){var best={};list.forEach(function(x){var g=(x.gruppe||"").trim();if(!g)return;var k=gKey(g);if(!best[k]||g.length>best[k].length)best[k]=g;});return best;}
+function maGr(){return state.ma.filter(function(m){return m.pf!==false;}).map(function(m){return {gruppe:m.pruefart};});}
 function allGruppen(list){var b=gLabels(list);(state.stamm.pgruppen||[]).forEach(function(g){var k=gKey(g);if(!b[k]||g.length>b[k].length)b[k]=g;});return Object.keys(b).map(function(k){return b[k];});}
 var GMONATE={"hauptuntersuchung":24,"gerätekontrolle":36,"uvv":12};
 async function addToGroup(g,name,mo){
   name=(name||"").trim();if(!name)return;
-  var dup=state.pruef.some(function(x){return gKey(x.gruppe)===gKey(g)&&x.name===name;});
+  var k=gKey(g),asM=!!(state.gaMa&&state.gaMa[k]),art=(state.gaArt&&state.gaArt[k])||MART[0];
+  var dup=state.pruef.some(function(x){return gKey(x.gruppe)===k&&x.name===name;})||state.ma.some(function(m){return m.pf!==false&&gKey(m.pruefart)===k&&m.name===name;});
   if(dup){state.err="Diesen Eintrag gibt es in der Gruppe schon.";render();return;}
-  await guard(function(){return state.db.collection("pruefungen").add({name:name,monate:mo,letzte:"",verantwortlich:"",gruppe:g});});
+  await guard(function(){return asM
+    ?state.db.collection("maschinen").add({name:name,art:art,kennz:"",pruefart:g,letzte:"",monate:mo,anl:false,pf:true})
+    :state.db.collection("pruefungen").add({name:name,monate:mo,letzte:"",verantwortlich:"",gruppe:g});});
   if(!state.err){state.ga[gKey(g)]="";state.open.add("pg-"+gKey(g));flash("Eintrag angelegt. Trage das Prüfdatum ein.");}
 }
 async function assignMachine(g,id,mo){
   var m=state.ma.filter(function(q){return q.id===id;})[0];if(!m)return;
-  var r=Object.assign({},m);delete r.id;r.pruefart=g;r.monate=mo;
+  var r=Object.assign({},m);delete r.id;r.pruefart=g;r.monate=mo;r.pf=true;
   await guard(function(){return state.db.doc("maschinen/"+id).set(r);});
   if(!state.err){state.open.add("pg-"+gKey(g));flash("Maschine zugeordnet.");}
 }
 function addGroup(name){
   name=(name||"").trim();if(!name){state.err="Bitte einen Namen für die Gruppe eingeben.";render();window.scrollTo(0,0);return;}
-  var ex=allGruppen(state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};}))).some(function(g){return gKey(g)===gKey(name);});
+  var ex=allGruppen(state.pruef.concat(maGr())).some(function(g){return gKey(g)===gKey(name);});
   if(ex){state.err="Diese Gruppe gibt es schon.";render();window.scrollTo(0,0);return;}
   var gs=(state.stamm.pgruppen||[]).concat([name]);
   state.err=null;
@@ -1173,11 +1177,13 @@ function grpRemove(g,k,L){
 }
 function grpAdd(g,k,L){
   var mo=L.length?(Number(L[0].monate)||12):(GMONATE[k]||12),dis=!state.canWrite;if(dis)return null;
-  state.ga=state.ga||{};
+  state.ga=state.ga||{};state.gaMa=state.gaMa||{};state.gaArt=state.gaArt||{};
   var inp=h("input",{type:"text",id:"ga-"+k.replace(/[^a-z0-9]/g,"_"),value:state.ga[k]||"",placeholder:"Neuer Eintrag, zum Beispiel Traktor Fendt 724",oninput:function(e){state.ga[k]=e.target.value;},onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addToGroup(g,state.ga[k],mo);}}});
-  var free=state.ma.filter(function(m){return gKey(m.pruefart)!==k;}).sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
+  var free=state.ma.filter(function(m){return m.pf===false||gKey(m.pruefart)!==k;}).sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
   return h("div",{class:"grp-add"},
     h("div",{class:"row"},inp,h("button",{class:"btn sm",onclick:function(){addToGroup(g,state.ga[k],mo);}},"Eintrag hinzufügen")),
+    h("label",{style:"display:flex;gap:10px;align-items:center;cursor:pointer"},h("input",{type:"checkbox",checked:!!state.gaMa[k],onchange:function(e){state.gaMa[k]=e.target.checked;render();}}),"Auch im Verzeichnis unter Maschinen eintragen"),
+    state.gaMa[k]?h("label",{class:"f"},"Art der Maschine",h("select",{id:"gaart-"+k.replace(/[^a-z0-9]/g,"_"),value:state.gaArt[k]||MART[0],onchange:function(e){state.gaArt[k]=e.target.value;}},MART.map(function(a){return h("option",{value:a},a);}))):null,
     free.length?h("select",{onchange:function(e){var v=e.target.value;if(v)assignMachine(g,v,mo);}},[h("option",{value:""},"Maschine aus dem Verzeichnis zuordnen …")].concat(free.map(function(m){return h("option",{value:m.id},m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""));}))):null,
     grpRemove(g,k,L));
 }
@@ -1216,7 +1222,7 @@ async function addMulti(){
   var F=mpState(),g=(F.g||"").trim(),names=(F.n||"").split("\n").map(function(v){return v.trim();}).filter(Boolean),ids=Object.keys(F.ma).filter(function(k){return F.ma[k];});
   if(!g){state.err="Bitte eine Gruppe eingeben, zum Beispiel Hauptuntersuchung (HU).";render();return;}
   if(!names.length&&!ids.length){state.err="Bitte mindestens einen Eintrag oder eine Maschine angeben.";render();return;}
-  var all=state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};})),lb=gLabels(all);
+  var all=state.pruef.concat(maGr()),lb=gLabels(all);
   if(lb[gKey(g)])g=lb[gKey(g)];
   var mo=Number(F.m)||12,n=0,have={};
   state.pruef.forEach(function(x){if(gKey(x.gruppe)===gKey(g))have[x.name]=1;});
@@ -1231,7 +1237,7 @@ function setPruef(x,patch){
   return guard(function(){var n=Object.assign({},x,patch);delete n.id;return state.db.doc("pruefungen/"+x.id).set(n);});}
 function viewPruefungen(){
   var dis=!state.canWrite;
-  var maL=state.ma.map(function(m){return {id:m.id,__ma:true,name:m.name||"",gruppe:(m.pruefart||"").trim(),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
+  var maL=state.ma.filter(function(m){return m.pf!==false;}).map(function(m){return {id:m.id,__ma:true,name:m.name||"",gruppe:(m.pruefart||"").trim(),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
   var list=state.pruef.concat(maL).sort(function(a,b){var da=pruefInfo(a).due||"0000",db2=pruefInfo(b).due||"0000";return da<db2?-1:(da>db2?1:0);});
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
   var gk={};allGruppen(list).forEach(function(g){gk[gKey(g)]=1;});
@@ -1274,7 +1280,7 @@ async function addPruef(){
 async function addVorschlag(){
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
   var n=0,gs=(state.stamm.pgruppen||[]).slice(),gk={};
-  allGruppen(state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};}))).forEach(function(g){gk[gKey(g)]=1;});
+  allGruppen(state.pruef.concat(maGr())).forEach(function(g){gk[gKey(g)]=1;});
   await guard(async function(){for(var i=0;i<PRUEF_VORSCHLAG.length;i++){var v=PRUEF_VORSCHLAG[i];
     if(v[2]==="G"){if(!gk[gKey(v[0])]){gs.push(v[0]);n++;}continue;}
     if(present[v[0]])continue;await state.db.collection("pruefungen").add({name:v[0],monate:v[1],letzte:"",verantwortlich:""});n++;}
@@ -1773,7 +1779,7 @@ var BCHECK=[
  "Notruf 112, Rettungspunkt und Sammelplatz sind bekannt"];
 var BFIRMA="Gefährdungen des Betriebs mitgeteilt, Ansprechperson und Arbeitsbereich abgestimmt (§ 8 ArbSchG)";
 function emptyG(){return {name:"",typ:GTYP[0],lager:"",menge:"",gefahr:"",psa:"",ersteHilfe:"",sdb:"",ba:"",edit:null};}
-function emptyM(){return {name:"",art:MART[0],kennz:"",pruefart:"",letzte:"",monate:"12",anl:false,edit:null};}
+function emptyM(){return {name:"",art:MART[0],kennz:"",pruefart:"",letzte:"",monate:"12",anl:false,pf:true,edit:null};}
 function emptyB(){return {datum:"",art:BART[0],name:"",firma:"",von:"",checks:new Set()};}
 function vfield(id,label,obj,key,type,opts){
   if(opts)return h("label",{class:"f"},label,h("select",{id:id,value:String(obj[key]),onchange:function(e){obj[key]=e.target.value;render();}},opts.map(function(o){return h("option",{value:String(o)},String(o));})));
@@ -1830,8 +1836,10 @@ function viewMasch(){
   var F=state.mf,dis=!state.canWrite,L=state.ma.slice().sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
   var form=dis?null:h("section",{class:"block"},h("h2",null,F.edit?"Maschine ändern":"Maschine hinzufügen"),
     h("div",{class:"grid2"},vfield("ma-name","Bezeichnung",F,"name"),vfield("ma-art","Art",F,"art",null,MART),vfield("ma-kz","Kennzeichen oder Seriennummer",F,"kennz"),
-      vfield("ma-pa","Art der Prüfung (HU, UVV, Gerätekontrolle)",F,"pruefart"),vfield("ma-le","Letzte Prüfung",F,"letzte","date"),vfield("ma-mo","Prüfintervall in Monaten",F,"monate",null,["6","12","24","36","60"])),
+      F.pf!==false?h("label",{class:"f"},"Gruppe in den Prüffristen (zum Beispiel Hauptuntersuchung, UVV)",h("input",{type:"text",id:"ma-pa",list:"pr-grp",value:F.pruefart||"",oninput:function(e){F.pruefart=e.target.value;},onchange:function(e){F.pruefart=e.target.value;}})):null,vfield("ma-le","Letzte Prüfung",F,"letzte","date"),vfield("ma-mo","Prüfintervall in Monaten",F,"monate",null,["6","12","24","36","60"])),
+    h("label",{style:"display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:10px"},h("input",{type:"checkbox",checked:F.pf!==false,onchange:function(e){F.pf=e.target.checked;render();}}),"In den Prüffristen aufführen (mit Prüfdatum und Fälligkeit)"),
     h("label",{style:"display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:10px"},h("input",{type:"checkbox",checked:!!F.anl,onchange:function(e){F.anl=e.target.checked;}}),"Betriebsanleitung liegt vor"),
+    datalist("pr-grp",allGruppen(state.pruef.concat(maGr()))),
     h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",onclick:saveMasch},F.edit?"Änderung speichern":"Speichern"),F.edit?h("button",{class:"btn ghost",onclick:function(){state.mf=emptyM();render();}},"Abbrechen"):null));
   return h("div",null,
     h("p",{class:"muted"},"Hier stehen Traktoren, Lader, Anhänger, Anbaugeräte, Pflanzenschutzgeräte und Hebezeuge mit ihren Prüffristen. Fällige Prüfungen erscheinen in der Übersicht und im Kalenderbereich. Die Frist selbst richtet sich nach Hersteller, Prüfvorschrift und Unfallverhütungsvorschriften."),
@@ -1841,14 +1849,14 @@ function viewMasch(){
       L.length?L.map(function(m){var i=pruefInfo({letzte:m.letzte,monate:Number(m.monate)||12});
         return h("div",{class:"person"},h("div",{class:"person-h"},h("h3",null,m.name),pill("plain",m.art),pruefChip(i),m.anl?null:pill("warn","Betriebsanleitung fehlt")),
           h("div",{style:"padding:10px 14px;display:flex;flex-direction:column;gap:6px"},
-            h("div",{class:"small muted"},(m.kennz?m.kennz+" · ":"")+(m.pruefart?m.pruefart+", alle "+m.monate+" Monate":"alle "+m.monate+" Monate")+(m.letzte?" · zuletzt "+fmt(m.letzte):"")),
+            h("div",{class:"small muted"},(m.kennz?m.kennz+" · ":"")+(m.pf===false?"nicht in den Prüffristen":(m.pruefart?"Prüffristen: "+m.pruefart+", alle "+m.monate+" Monate":"Prüffristen: alle "+m.monate+" Monate"))+(m.letzte?" · zuletzt "+fmt(m.letzte):"")),
             dis?null:h("div",{class:"row"},h("button",{class:"btn ghost sm",onclick:function(){state.mf=Object.assign(emptyM(),m,{monate:String(m.monate||"12"),edit:m.id});render();window.scrollTo(0,0);}},"Bearbeiten"),delBtn("ma"+m.id,function(){guard(function(){return state.db.doc("maschinen/"+m.id).delete();});}))));})
         :h("div",{class:"empty"},"Noch keine Maschine eingetragen.")));
 }
 async function saveMasch(){
   var F=state.mf;
   if(!F.name.trim()){state.err="Bitte eine Bezeichnung eingeben.";render();return;}
-  var rec={name:F.name.trim(),art:F.art,kennz:F.kennz.trim(),pruefart:F.pruefart.trim(),letzte:F.letzte||"",monate:Number(F.monate)||12,anl:!!F.anl};
+  var rec={name:F.name.trim(),art:F.art,kennz:F.kennz.trim(),pruefart:F.pruefart.trim(),letzte:F.letzte||"",monate:Number(F.monate)||12,anl:!!F.anl,pf:F.pf!==false};
   await guard(function(){return F.edit?state.db.doc("maschinen/"+F.edit).set(rec):state.db.collection("maschinen").add(rec);});
   if(!state.err){state.mf=emptyM();flash("Maschine gespeichert.");}
 }
