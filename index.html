@@ -101,6 +101,8 @@ details.grp>summary h3{flex:1;min-width:120px}
 details.grp>summary .bcount{font-size:.8rem;color:var(--muted)}
 .grp-b{padding:0 10px 4px;border-top:1px solid var(--line);padding-top:12px}
 details.mp>summary{cursor:pointer}
+.grp-add{display:flex;flex-direction:column;gap:8px;padding:4px 0 10px}
+.grp-add .row input{flex:1;min-width:160px}
 details.prd>summary{cursor:pointer;list-style:none}
 details.prd>summary::-webkit-details-marker{display:none}
 details.prd>summary::before{content:"▸";color:var(--accent);margin-right:8px}
@@ -1113,7 +1115,7 @@ function delAw(a){state.confirmDel=null;state.aw="allg";guard(function(){return 
 var PRUEF_VORSCHLAG=[
  ["Feuerlöscher prüfen lassen",24],["Verbandkasten: Inhalt und Ablaufdaten",12],["Leitern und Tritte: Sichtprüfung",12],
  ["Gaswarngerät prüfen und kalibrieren",12],["Ortsveränderliche Elektrogeräte und Verlängerungen",12],["Ortsfeste Elektroanlage durch Elektrofachkraft",48],
- ["Hauptuntersuchung Traktor und Anhänger (Termin laut Plakette)",24],["Pflanzenschutzgerät: Gerätekontrolle (Termin laut Plakette)",36],
+ ["Hauptuntersuchung (HU)",24,"G"],["Gerätekontrolle (Pflanzenschutzgerät)",36,"G"],
  ["Gelenkwellen und Schutzeinrichtungen vor der Saison",12],["Frontlader, Hydraulikschläuche, Anschlagmittel",12],
  ["Güllelager und Silo: Abdeckungen, Geländer, Randsicherung",12],["Fanggitter, Treibgänge, Fixierstand",12],["Ersthelfer: Auffrischung",24],
  ["Arbeitsmedizinische Vorsorge Lärm (je Person, mit Betriebsarzt klären)",36],["Arbeitsmedizinische Vorsorge Pflanzenschutz (je Person, mit Betriebsarzt klären)",36],["Impfstatus: Tetanus, FSME (je Person)",60],
@@ -1122,16 +1124,49 @@ function datalist(id,arr){return h("datalist",{id:id},arr.map(function(v){return
 var GALIAS={"hu":"hauptuntersuchung","hauptuntersuchung":"hauptuntersuchung","hauptuntersuchung hu":"hauptuntersuchung","uvv":"uvv","uvv-prüfung":"uvv","uvv prüfung":"uvv","sp":"sicherheitsprüfung","sicherheitsprüfung":"sicherheitsprüfung","gerätekontrolle":"gerätekontrolle","spritzenprüfung":"gerätekontrolle"};
 function gKey(g){var t=String(g||"").toLowerCase().replace(/\s+/g," ").trim();var m=t.match(/^(.*?)\s*\((.*)\)\s*$/);if(m&&m[1])t=m[1].trim();return GALIAS[t]||t;}
 function gLabels(list){var best={};list.forEach(function(x){var g=(x.gruppe||"").trim();if(!g)return;var k=gKey(g);if(!best[k]||g.length>best[k].length)best[k]=g;});return best;}
+function allGruppen(list){var b=gLabels(list);(state.stamm.pgruppen||[]).forEach(function(g){var k=gKey(g);if(!b[k]||g.length>b[k].length)b[k]=g;});return Object.keys(b).map(function(k){return b[k];});}
+var GMONATE={"hauptuntersuchung":24,"gerätekontrolle":36,"uvv":12};
+async function addToGroup(g,name,mo){
+  name=(name||"").trim();if(!name)return;
+  var dup=state.pruef.some(function(x){return gKey(x.gruppe)===gKey(g)&&x.name===name;});
+  if(dup){state.err="Diesen Eintrag gibt es in der Gruppe schon.";render();return;}
+  await guard(function(){return state.db.collection("pruefungen").add({name:name,monate:mo,letzte:"",verantwortlich:"",gruppe:g});});
+  if(!state.err){state.open.add("pg-"+gKey(g));flash("Eintrag angelegt. Trage das Prüfdatum ein.");}
+}
+async function assignMachine(g,id,mo){
+  var m=state.ma.filter(function(q){return q.id===id;})[0];if(!m)return;
+  var r=Object.assign({},m);delete r.id;r.pruefart=g;r.monate=mo;
+  await guard(function(){return state.db.doc("maschinen/"+id).set(r);});
+  if(!state.err){state.open.add("pg-"+gKey(g));flash("Maschine zugeordnet.");}
+}
+function addGroup(name){
+  name=(name||"").trim();if(!name)return;
+  var ex=allGruppen(state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};}))).some(function(g){return gKey(g)===gKey(name);});
+  if(ex){state.err="Diese Gruppe gibt es schon.";render();return;}
+  var gs=(state.stamm.pgruppen||[]).concat([name]);
+  setStamm({pgruppen:gs}).then(function(){if(!state.err){state.open.add("pg-"+gKey(name));flash("Gruppe angelegt.");}});
+}
+function delGroup(k){var gs=(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;});setStamm({pgruppen:gs});}
+function grpAdd(g,k,L){
+  var mo=L.length?(Number(L[0].monate)||12):(GMONATE[k]||12),dis=!state.canWrite;if(dis)return null;
+  var inp=h("input",{type:"text",placeholder:"Neuer Eintrag, zum Beispiel Traktor Fendt 724",onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addToGroup(g,inp.value,mo);}}});
+  var free=state.ma.filter(function(m){return gKey(m.pruefart)!==k;}).sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
+  return h("div",{class:"grp-add"},
+    h("div",{class:"row"},inp,h("button",{class:"btn sm",onclick:function(){addToGroup(g,inp.value,mo);}},"Eintrag hinzufügen")),
+    free.length?h("select",{onchange:function(e){var v=e.target.value;if(v)assignMachine(g,v,mo);}},[h("option",{value:""},"Maschine aus dem Verzeichnis zuordnen …")].concat(free.map(function(m){return h("option",{value:m.id},m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""));}))):null,
+    L.length===0?h("div",{class:"row"},h("span",{class:"small muted"},"Noch keine Einträge."),(state.stamm.pgruppen||[]).some(function(q){return gKey(q)===k;})?h("button",{class:"btn ghost sm",onclick:function(){delGroup(k);}},"Gruppe entfernen"):null):null);
+}
 function pGruppen(list){var b=gLabels(list);return Object.keys(b).map(function(k){return b[k];});}
 function renderPruefList(list,card){
   var groups={},order=[],flat=[],lab=gLabels(list);
   list.forEach(function(x){var g=(x.gruppe||"").trim();if(!g){flat.push(x);return;}var k=gKey(g);if(!groups[k]){groups[k]=[];order.push(k);}groups[k].push(x);});
+  (state.stamm.pgruppen||[]).forEach(function(g){var k=gKey(g);if(!groups[k]){groups[k]=[];order.push(k);}if(!lab[k]||g.length>lab[k].length)lab[k]=g;});
   if(!order.length)return flat.map(card);
   var out=order.map(function(k){
     var g=lab[k],L=groups[k],bad=L.filter(function(x){var st=pruefInfo(x).st;return st==="ueberfaellig"||st==="offen";}).length,key="pg-"+k;
     return h("details",{class:"grp",open:state.open.has(key),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add(key);else state.open.delete(key);}},
-      h("summary",{class:"grp-h"},h("h3",null,g),h("span",{class:"bcount"},L.length+(L.length===1?" Eintrag":" Einträge")),bad?pill("ban",bad+" überfällig oder ohne Datum"):pill("ok","alle gültig")),
-      h("div",{class:"grp-b"},L.map(card)));});
+      h("summary",{class:"grp-h"},h("h3",null,g),h("span",{class:"bcount"},L.length+(L.length===1?" Eintrag":" Einträge")),bad?pill("ban",bad+" überfällig oder ohne Datum"):L.length?pill("ok","alle gültig"):pill("plain","leer")),
+      h("div",{class:"grp-b"},L.map(card),grpAdd(g,k,L)));});
   if(flat.length){out.push(h("div",{class:"bereich"},"Weitere Prüfungen"));flat.forEach(function(x){out.push(card(x));});}
   return out;
 }
@@ -1174,11 +1209,13 @@ function viewPruefungen(){
   var maL=state.ma.map(function(m){return {id:m.id,__ma:true,name:m.name||"",gruppe:(m.pruefart||"").trim(),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
   var list=state.pruef.concat(maL).sort(function(a,b){var da=pruefInfo(a).due||"0000",db2=pruefInfo(b).due||"0000";return da<db2?-1:(da>db2?1:0);});
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
-  var missing=PRUEF_VORSCHLAG.filter(function(v){return !present[v[0]];});
+  var gk={};allGruppen(list).forEach(function(g){gk[gKey(g)]=1;});
+  var missing=PRUEF_VORSCHLAG.filter(function(v){return v[2]==="G"?!gk[gKey(v[0])]:!present[v[0]];});
   return h("div",null,
     h("p",{class:"muted"},"Hier stehen wiederkehrende Prüfungen von Geräten, Einrichtungen und Schutzausrüstung mit Fälligkeit, dazu alle Maschinen aus dem Verzeichnis. Maschinen legst du im Verzeichnis unter Maschinen an, Prüfdatum und Intervall kannst du hier und dort ändern. Die Intervalle der Vorschlagsliste sind Richtwerte. Für die arbeitsmedizinische Vorsorge (Pflicht- und Angebotsvorsorge) lege je Person einen eigenen Eintrag an und kläre Art und Intervall mit dem Betriebsarzt. Maßgeblich sind Herstellerangaben, Prüfplaketten, Vorschriften und deine Gefährdungsbeurteilung."),
-    datalist("pr-grp",pGruppen(list)),
-    list.length?renderPruefList(list,function(x){
+    datalist("pr-grp",allGruppen(list)),
+    dis?null:h("div",{class:"row",style:"margin:0 0 12px"},(function(){var gi=h("input",{type:"text",id:"ng-name",placeholder:"Neue Gruppe, zum Beispiel Hauptuntersuchung",onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addGroup(gi.value);}}});return [gi,h("button",{class:"btn ghost sm",onclick:function(){addGroup(gi.value);}},"Gruppe anlegen")];})()),
+    (list.length||(state.stamm.pgruppen||[]).length)?renderPruefList(list,function(x){
       var i=pruefInfo(x),ms=[3,6,12,24,36,48,60];if(ms.indexOf(x.monate)<0&&x.monate)ms.push(x.monate);ms.sort(function(a,b){return a-b;});
       return h("details",{class:"person prd",open:state.open.has("pr-"+x.id),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add("pr-"+x.id);else state.open.delete("pr-"+x.id);}},
         h("summary",{class:"person-h"},h("h3",null,x.name),x.__ma?pill("plain","Maschine"):null,pruefChip(i)),
@@ -1212,8 +1249,12 @@ async function addPruef(){
 }
 async function addVorschlag(){
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
-  var n=0;
-  await guard(async function(){for(var i=0;i<PRUEF_VORSCHLAG.length;i++){var v=PRUEF_VORSCHLAG[i];if(present[v[0]])continue;await state.db.collection("pruefungen").add({name:v[0],monate:v[1],letzte:"",verantwortlich:""});n++;}});
+  var n=0,gs=(state.stamm.pgruppen||[]).slice(),gk={};
+  allGruppen(state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};}))).forEach(function(g){gk[gKey(g)]=1;});
+  await guard(async function(){for(var i=0;i<PRUEF_VORSCHLAG.length;i++){var v=PRUEF_VORSCHLAG[i];
+    if(v[2]==="G"){if(!gk[gKey(v[0])]){gs.push(v[0]);n++;}continue;}
+    if(present[v[0]])continue;await state.db.collection("pruefungen").add({name:v[0],monate:v[1],letzte:"",verantwortlich:""});n++;}
+    if(gs.length!==(state.stamm.pgruppen||[]).length){var d=Object.assign({},state.stamm,{pgruppen:gs});await state.db.doc("betrieb/stamm").set(d);}});
   if(!state.err)flash(n+" Prüfungen übernommen. Trage jetzt die Prüfdaten ein.");
 }
 
