@@ -1814,6 +1814,9 @@ function notfallAushang(){
 }
 /* ---------- Rendern ---------- */
 var VIEWS={uebersicht:viewUebersicht,beurteilung:viewBeurteilung,anweisungen:viewAnweisungen,unterweisung:viewUnterweisung,pruefungen:viewPruefungen,meldungen:viewMeldungen,arbeitszeit:viewArbeitszeit,verzeichnis:viewVerzeichnis,meintest:viewMeinTest,export:viewExport};
+/* Datumsfelder: unvollständige Jahre (beim Tippen 0002, 0020, 0202) nicht speichern, sonst wird die Eingabe mitten im Tippen neu gezeichnet */
+["change","input"].forEach(function(ev){document.addEventListener(ev,function(e){var t=e.target;
+  if(t&&t.tagName==="INPUT"&&t.type==="date"&&t.value){var y=Number(t.value.slice(0,4));if(!(y>=1900&&y<=2100))e.stopPropagation();}},true);});
 function readHash(){var t=(location.hash||"").replace("#","");state.tab=VIEWS[t]?t:"uebersicht";}
 function focusKeep(){var a=document.activeElement;if(a&&a.id&&(a.tagName==="INPUT")&&(a.type==="text"||a.type==="time"||a.type==="number"))return {id:a.id,v:a.value,s:a.selectionStart,e:a.selectionEnd};return null;}
 function focusBack(k){if(!k)return;var el=document.getElementById(k.id);if(el){el.value=k.v;el.focus();try{el.setSelectionRange(k.s,k.e);}catch(x){}}}
