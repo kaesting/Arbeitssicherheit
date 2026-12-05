@@ -1131,7 +1131,7 @@ async function addToGroup(g,name,mo){
   var dup=state.pruef.some(function(x){return gKey(x.gruppe)===gKey(g)&&x.name===name;});
   if(dup){state.err="Diesen Eintrag gibt es in der Gruppe schon.";render();return;}
   await guard(function(){return state.db.collection("pruefungen").add({name:name,monate:mo,letzte:"",verantwortlich:"",gruppe:g});});
-  if(!state.err){state.open.add("pg-"+gKey(g));flash("Eintrag angelegt. Trage das Prüfdatum ein.");}
+  if(!state.err){state.ga[gKey(g)]="";state.open.add("pg-"+gKey(g));flash("Eintrag angelegt. Trage das Prüfdatum ein.");}
 }
 async function assignMachine(g,id,mo){
   var m=state.ma.filter(function(q){return q.id===id;})[0];if(!m)return;
@@ -1140,19 +1140,21 @@ async function assignMachine(g,id,mo){
   if(!state.err){state.open.add("pg-"+gKey(g));flash("Maschine zugeordnet.");}
 }
 function addGroup(name){
-  name=(name||"").trim();if(!name)return;
+  name=(name||"").trim();if(!name){state.err="Bitte einen Namen für die Gruppe eingeben.";render();window.scrollTo(0,0);return;}
   var ex=allGruppen(state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};}))).some(function(g){return gKey(g)===gKey(name);});
-  if(ex){state.err="Diese Gruppe gibt es schon.";render();return;}
+  if(ex){state.err="Diese Gruppe gibt es schon.";render();window.scrollTo(0,0);return;}
   var gs=(state.stamm.pgruppen||[]).concat([name]);
-  setStamm({pgruppen:gs}).then(function(){if(!state.err){state.open.add("pg-"+gKey(name));flash("Gruppe angelegt.");}});
+  state.err=null;
+  setStamm({pgruppen:gs}).then(function(){if(!state.err){state.ngName="";state.open.add("pg-"+gKey(name));flash("Gruppe angelegt.");}else window.scrollTo(0,0);});
 }
 function delGroup(k){var gs=(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;});setStamm({pgruppen:gs});}
 function grpAdd(g,k,L){
   var mo=L.length?(Number(L[0].monate)||12):(GMONATE[k]||12),dis=!state.canWrite;if(dis)return null;
-  var inp=h("input",{type:"text",placeholder:"Neuer Eintrag, zum Beispiel Traktor Fendt 724",onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addToGroup(g,inp.value,mo);}}});
+  state.ga=state.ga||{};
+  var inp=h("input",{type:"text",id:"ga-"+k.replace(/[^a-z0-9]/g,"_"),value:state.ga[k]||"",placeholder:"Neuer Eintrag, zum Beispiel Traktor Fendt 724",oninput:function(e){state.ga[k]=e.target.value;},onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addToGroup(g,state.ga[k],mo);}}});
   var free=state.ma.filter(function(m){return gKey(m.pruefart)!==k;}).sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
   return h("div",{class:"grp-add"},
-    h("div",{class:"row"},inp,h("button",{class:"btn sm",onclick:function(){addToGroup(g,inp.value,mo);}},"Eintrag hinzufügen")),
+    h("div",{class:"row"},inp,h("button",{class:"btn sm",onclick:function(){addToGroup(g,state.ga[k],mo);}},"Eintrag hinzufügen")),
     free.length?h("select",{onchange:function(e){var v=e.target.value;if(v)assignMachine(g,v,mo);}},[h("option",{value:""},"Maschine aus dem Verzeichnis zuordnen …")].concat(free.map(function(m){return h("option",{value:m.id},m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""));}))):null,
     L.length===0?h("div",{class:"row"},h("span",{class:"small muted"},"Noch keine Einträge."),(state.stamm.pgruppen||[]).some(function(q){return gKey(q)===k;})?h("button",{class:"btn ghost sm",onclick:function(){delGroup(k);}},"Gruppe entfernen"):null):null);
 }
@@ -1214,7 +1216,7 @@ function viewPruefungen(){
   return h("div",null,
     h("p",{class:"muted"},"Hier stehen wiederkehrende Prüfungen von Geräten, Einrichtungen und Schutzausrüstung mit Fälligkeit, dazu alle Maschinen aus dem Verzeichnis. Maschinen legst du im Verzeichnis unter Maschinen an, Prüfdatum und Intervall kannst du hier und dort ändern. Die Intervalle der Vorschlagsliste sind Richtwerte. Für die arbeitsmedizinische Vorsorge (Pflicht- und Angebotsvorsorge) lege je Person einen eigenen Eintrag an und kläre Art und Intervall mit dem Betriebsarzt. Maßgeblich sind Herstellerangaben, Prüfplaketten, Vorschriften und deine Gefährdungsbeurteilung."),
     datalist("pr-grp",allGruppen(list)),
-    dis?null:h("div",{class:"row",style:"margin:0 0 12px"},(function(){var gi=h("input",{type:"text",id:"ng-name",placeholder:"Neue Gruppe, zum Beispiel Hauptuntersuchung",onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addGroup(gi.value);}}});return [gi,h("button",{class:"btn ghost sm",onclick:function(){addGroup(gi.value);}},"Gruppe anlegen")];})()),
+    dis?null:h("div",{class:"row",style:"margin:0 0 12px"},(function(){var gi=h("input",{type:"text",id:"ng-name",value:state.ngName||"",placeholder:"Neue Gruppe, zum Beispiel Hauptuntersuchung",oninput:function(e){state.ngName=e.target.value;},onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();addGroup(state.ngName);}}});return [gi,h("button",{class:"btn ghost sm",onclick:function(){addGroup(state.ngName);}},"Gruppe anlegen")];})()),
     (list.length||(state.stamm.pgruppen||[]).length)?renderPruefList(list,function(x){
       var i=pruefInfo(x),ms=[3,6,12,24,36,48,60];if(ms.indexOf(x.monate)<0&&x.monate)ms.push(x.monate);ms.sort(function(a,b){return a-b;});
       return h("details",{class:"person prd",open:state.open.has("pr-"+x.id),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add("pr-"+x.id);else state.open.delete("pr-"+x.id);}},
