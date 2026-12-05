@@ -92,6 +92,15 @@ ul.todo li:first-child{border-top:0}
 .bergrp .chev{width:1em;color:var(--accent)}
 @media(max-width:560px){.bergrp{flex-wrap:wrap;row-gap:0}.bergrp .bcount{flex-basis:100%;margin:0 0 6px 1.4em}}
 .bergrp .bcount{margin-left:auto;font-size:.8rem;text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)}
+details.grp{background:var(--surface);border:1px solid var(--line);border-radius:6px;margin-bottom:12px}
+details.grp>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:12px 14px}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"▸";color:var(--accent)}
+details.grp[open]>summary::before{content:"▾"}
+details.grp>summary h3{flex:1;min-width:120px}
+details.grp>summary .bcount{font-size:.8rem;color:var(--muted)}
+.grp-b{padding:0 10px 4px;border-top:1px solid var(--line);padding-top:12px}
+details.mp>summary{cursor:pointer}
 details.prd>summary{cursor:pointer;list-style:none}
 details.prd>summary::-webkit-details-marker{display:none}
 details.prd>summary::before{content:"▸";color:var(--accent);margin-right:8px}
@@ -1109,18 +1118,67 @@ var PRUEF_VORSCHLAG=[
  ["Güllelager und Silo: Abdeckungen, Geländer, Randsicherung",12],["Fanggitter, Treibgänge, Fixierstand",12],["Ersthelfer: Auffrischung",24],
  ["Arbeitsmedizinische Vorsorge Lärm (je Person, mit Betriebsarzt klären)",36],["Arbeitsmedizinische Vorsorge Pflanzenschutz (je Person, mit Betriebsarzt klären)",36],["Impfstatus: Tetanus, FSME (je Person)",60],
  ["Photovoltaikanlage durch Fachbetrieb prüfen",48],["Verladerampe und Treibgang",12],["Dünger- und Kraftstofflager: Abschluss, Löschmittel, Auffangwannen",12],["Schutzausrüstung (PSA): Bestand und Zustand",12]];
+function datalist(id,arr){return h("datalist",{id:id},arr.map(function(v){return h("option",{value:v});}));}
+var GALIAS={"hu":"hauptuntersuchung","hauptuntersuchung":"hauptuntersuchung","hauptuntersuchung hu":"hauptuntersuchung","uvv":"uvv","uvv-prüfung":"uvv","uvv prüfung":"uvv","sp":"sicherheitsprüfung","sicherheitsprüfung":"sicherheitsprüfung","gerätekontrolle":"gerätekontrolle","spritzenprüfung":"gerätekontrolle"};
+function gKey(g){var t=String(g||"").toLowerCase().replace(/\s+/g," ").trim();var m=t.match(/^(.*?)\s*\((.*)\)\s*$/);if(m&&m[1])t=m[1].trim();return GALIAS[t]||t;}
+function gLabels(list){var best={};list.forEach(function(x){var g=(x.gruppe||"").trim();if(!g)return;var k=gKey(g);if(!best[k]||g.length>best[k].length)best[k]=g;});return best;}
+function pGruppen(list){var b=gLabels(list);return Object.keys(b).map(function(k){return b[k];});}
+function renderPruefList(list,card){
+  var groups={},order=[],flat=[],lab=gLabels(list);
+  list.forEach(function(x){var g=(x.gruppe||"").trim();if(!g){flat.push(x);return;}var k=gKey(g);if(!groups[k]){groups[k]=[];order.push(k);}groups[k].push(x);});
+  if(!order.length)return flat.map(card);
+  var out=order.map(function(k){
+    var g=lab[k],L=groups[k],bad=L.filter(function(x){var st=pruefInfo(x).st;return st==="ueberfaellig"||st==="offen";}).length,key="pg-"+k;
+    return h("details",{class:"grp",open:state.open.has(key),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add(key);else state.open.delete(key);}},
+      h("summary",{class:"grp-h"},h("h3",null,g),h("span",{class:"bcount"},L.length+(L.length===1?" Eintrag":" Einträge")),bad?pill("ban",bad+" überfällig oder ohne Datum"):pill("ok","alle gültig")),
+      h("div",{class:"grp-b"},L.map(card)));});
+  if(flat.length){out.push(h("div",{class:"bereich"},"Weitere Prüfungen"));flat.forEach(function(x){out.push(card(x));});}
+  return out;
+}
+function mpState(){if(!state.mp)state.mp={g:"",m:"12",n:"",ma:{}};return state.mp;}
+function multiForm(dis,gruppen){
+  var F=mpState(),ml=state.ma.slice().sort(function(a,b){return (a.name||"").localeCompare(b.name||"","de");});
+  return h("details",{class:"block mp",open:state.mpOpen,ontoggle:function(e){if(e.target===this)state.mpOpen=this.open;}},
+    h("summary",null,h("b",null,"Mehrere Prüfungen auf einmal anlegen")),
+    h("p",{class:"muted small"},"Lege eine Gruppe an, zum Beispiel „Hauptuntersuchung (HU)“. Darunter kannst du mehrere Einträge zugleich erfassen und Maschinen aus dem Verzeichnis zuordnen. Jede Maschine behält ihr eigenes Prüfdatum."),
+    h("div",{class:"grid2"},
+      h("label",{class:"f"},"Gruppe",h("input",{type:"text",id:"mp-g",list:"pr-grp",value:F.g,disabled:dis,oninput:function(e){F.g=e.target.value;}})),
+      h("label",{class:"f"},"Wiederholen alle",h("select",{id:"mp-m",value:F.m,disabled:dis,onchange:function(e){F.m=e.target.value;}},[3,6,12,24,36,48,60].map(function(m){return h("option",{value:String(m)},m+" Monate");})))),
+    h("label",{class:"f",style:"margin-top:10px"},"Neue Einträge, einer pro Zeile (zum Beispiel Traktor Fendt, Traktor Deutz, Anhänger 1)",
+      h("textarea",{id:"mp-n",rows:"4",disabled:dis,oninput:function(e){F.n=e.target.value;}},F.n)),
+    ml.length?h("div",{style:"margin-top:10px"},h("div",{class:"small muted",style:"margin-bottom:4px"},"Maschinen aus dem Verzeichnis dieser Gruppe zuordnen"),
+      h("ul",{class:"plain check"},ml.map(function(m){return h("li",null,h("label",null,
+        h("input",{type:"checkbox",checked:!!F.ma[m.id],disabled:dis,onchange:function(e){F.ma[m.id]=e.target.checked;}}),
+        h("span",null,m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""))));}))):null,
+    h("div",{class:"row",style:"margin-top:12px"},h("button",{class:"btn",disabled:dis,onclick:addMulti},"Anlegen")));
+}
+async function addMulti(){
+  var F=mpState(),g=(F.g||"").trim(),names=(F.n||"").split("\n").map(function(v){return v.trim();}).filter(Boolean),ids=Object.keys(F.ma).filter(function(k){return F.ma[k];});
+  if(!g){state.err="Bitte eine Gruppe eingeben, zum Beispiel Hauptuntersuchung (HU).";render();return;}
+  if(!names.length&&!ids.length){state.err="Bitte mindestens einen Eintrag oder eine Maschine angeben.";render();return;}
+  var all=state.pruef.concat(state.ma.map(function(m){return {gruppe:m.pruefart};})),lb=gLabels(all);
+  if(lb[gKey(g)])g=lb[gKey(g)];
+  var mo=Number(F.m)||12,n=0,have={};
+  state.pruef.forEach(function(x){if(gKey(x.gruppe)===gKey(g))have[x.name]=1;});
+  await guard(async function(){
+    for(var i=0;i<names.length;i++){if(have[names[i]])continue;await state.db.collection("pruefungen").add({name:names[i],monate:mo,letzte:"",verantwortlich:"",gruppe:g});have[names[i]]=1;n++;}
+    for(var j=0;j<ids.length;j++){var m=state.ma.filter(function(q){return q.id===ids[j];})[0];if(!m)continue;var r=Object.assign({},m);delete r.id;r.pruefart=g;r.monate=mo;await state.db.doc("maschinen/"+ids[j]).set(r);n++;}
+  });
+  if(!state.err){state.mp=null;state.open.add("pg-"+gKey(g));flash(n+" Einträge angelegt. Trage jetzt die Prüfdaten ein.");}
+}
 function setPruef(x,patch){
   if(x.__ma){var m=Object.assign({},x.m);delete m.id;if(patch.letzte!==undefined)m.letzte=patch.letzte;if(patch.monate!==undefined)m.monate=patch.monate;return guard(function(){return state.db.doc("maschinen/"+x.id).set(m);});}
   return guard(function(){var n=Object.assign({},x,patch);delete n.id;return state.db.doc("pruefungen/"+x.id).set(n);});}
 function viewPruefungen(){
   var dis=!state.canWrite;
-  var maL=state.ma.map(function(m){return {id:m.id,__ma:true,name:(m.name||"")+(m.pruefart?" · "+m.pruefart:""),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
+  var maL=state.ma.map(function(m){return {id:m.id,__ma:true,name:m.name||"",gruppe:(m.pruefart||"").trim(),letzte:m.letzte||"",monate:Number(m.monate)||12,m:m};});
   var list=state.pruef.concat(maL).sort(function(a,b){var da=pruefInfo(a).due||"0000",db2=pruefInfo(b).due||"0000";return da<db2?-1:(da>db2?1:0);});
   var present={};state.pruef.forEach(function(x){present[x.name]=true;});
   var missing=PRUEF_VORSCHLAG.filter(function(v){return !present[v[0]];});
   return h("div",null,
     h("p",{class:"muted"},"Hier stehen wiederkehrende Prüfungen von Geräten, Einrichtungen und Schutzausrüstung mit Fälligkeit, dazu alle Maschinen aus dem Verzeichnis. Maschinen legst du im Verzeichnis unter Maschinen an, Prüfdatum und Intervall kannst du hier und dort ändern. Die Intervalle der Vorschlagsliste sind Richtwerte. Für die arbeitsmedizinische Vorsorge (Pflicht- und Angebotsvorsorge) lege je Person einen eigenen Eintrag an und kläre Art und Intervall mit dem Betriebsarzt. Maßgeblich sind Herstellerangaben, Prüfplaketten, Vorschriften und deine Gefährdungsbeurteilung."),
-    list.length?list.map(function(x){
+    datalist("pr-grp",pGruppen(list)),
+    list.length?renderPruefList(list,function(x){
       var i=pruefInfo(x),ms=[3,6,12,24,36,48,60];if(ms.indexOf(x.monate)<0&&x.monate)ms.push(x.monate);ms.sort(function(a,b){return a-b;});
       return h("details",{class:"person prd",open:state.open.has("pr-"+x.id),ontoggle:function(e){if(e.target!==this)return;if(this.open)state.open.add("pr-"+x.id);else state.open.delete("pr-"+x.id);}},
         h("summary",{class:"person-h"},h("h3",null,x.name),x.__ma?pill("plain","Maschine"):null,pruefChip(i)),
@@ -1129,15 +1187,18 @@ function viewPruefungen(){
             h("label",{class:"f"},"Zuletzt geprüft am",h("input",{type:"date",id:"pr-d-"+x.id,value:x.letzte||"",disabled:dis,onchange:function(e){setPruef(x,{letzte:e.target.value});}})),
             h("label",{class:"f"},"Wiederholen alle",h("select",{id:"pr-m-"+x.id,value:String(x.monate||12),disabled:dis,onchange:function(e){setPruef(x,{monate:Number(e.target.value)});}},ms.map(function(m){return h("option",{value:String(m)},m+" Monate");}))),
             x.__ma?null:h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"pr-n-"+x.id,value:x.name,disabled:dis,onchange:function(e){var v=e.target.value.trim();if(v)setPruef(x,{name:v});}})),
+            x.__ma?null:h("label",{class:"f"},"Gruppe (optional)",h("input",{type:"text",id:"pr-g-"+x.id,value:x.gruppe||"",disabled:dis,onchange:function(e){setPruef(x,{gruppe:e.target.value.trim()});}})),
             x.__ma?null:h("label",{class:"f"},"Verantwortlich oder Prüfstelle",h("input",{type:"text",id:"pr-v-"+x.id,value:x.verantwortlich||"",disabled:dis,onchange:function(e){setPruef(x,{verantwortlich:e.target.value.trim()});}}))),
           h("div",{class:"row"},
             h("button",{class:"btn sm",disabled:dis,onclick:function(){setPruef(x,{letzte:today()});}},"Heute geprüft"),
             (x.__ma&&!tabAus("verzeichnis"))?h("button",{class:"btn ghost sm",onclick:function(){state.vz="masch";go("verzeichnis");window.scrollTo(0,0);}},"In Maschinen bearbeiten"):null,
             (dis||x.__ma)?null:(state.confirmDel===x.id?h("button",{class:"btn danger sm",onclick:function(){state.confirmDel=null;guard(function(){return state.db.doc("pruefungen/"+x.id).delete();});}},"Wirklich löschen"):h("button",{class:"btn ghost sm",onclick:function(){state.confirmDel=x.id;render();}},"Löschen")))));
     }):h("div",{class:"empty"},"Noch keine Prüffristen. Übernimm die Vorschlagsliste, lege eigene an oder trage Maschinen im Verzeichnis ein."),
+    dis?null:multiForm(dis),
     h("section",{class:"block",style:"margin-top:18px"},h("h2",null,"Prüfung hinzufügen"),
       h("div",{class:"grid2"},
         h("label",{class:"f"},"Bezeichnung",h("input",{type:"text",id:"npr-name",value:state.newPr||"",disabled:dis,oninput:function(e){state.newPr=e.target.value;},onchange:function(e){state.newPr=e.target.value;}})),
+        h("label",{class:"f"},"Gruppe (optional)",h("input",{type:"text",id:"npr-g",list:"pr-grp",value:state.newPrG||"",disabled:dis,oninput:function(e){state.newPrG=e.target.value;}})),
         h("label",{class:"f"},"Wiederholen alle",h("select",{id:"npr-m",value:state.newPrM||"12",disabled:dis,onchange:function(e){state.newPrM=e.target.value;}},[3,6,12,24,36,48,60].map(function(m){return h("option",{value:String(m)},m+" Monate");})))),
       h("div",{class:"row",style:"margin-top:12px"},
         h("button",{class:"btn",disabled:dis,onclick:addPruef},"Hinzufügen"),
@@ -1146,7 +1207,7 @@ function viewPruefungen(){
 async function addPruef(){
   var name=(state.newPr||"").trim();
   if(!name){state.err="Bitte eine Bezeichnung eingeben.";render();return;}
-  await guard(function(){return state.db.collection("pruefungen").add({name:name,monate:Number(state.newPrM||12),letzte:"",verantwortlich:""});});
+  await guard(function(){return state.db.collection("pruefungen").add({name:name,monate:Number(state.newPrM||12),letzte:"",verantwortlich:"",gruppe:(state.newPrG||"").trim()});});
   if(!state.err){state.newPr="";flash("Prüfung angelegt.");}
 }
 async function addVorschlag(){
