@@ -1151,6 +1151,21 @@ function addGroup(name){
   state.err=null;
   setStamm({pgruppen:gs}).then(function(){if(!state.err){state.ngName="";state.open.add("pg-"+gKey(name));flash("Gruppe angelegt.");}else window.scrollTo(0,0);});
 }
+async function renameGroup(k,name,L){
+  name=(name||"").trim();
+  if(!name){state.err="Bitte einen Namen eingeben.";render();window.scrollTo(0,0);return;}
+  var nk=gKey(name);
+  if(nk!==k){var ex=allGruppen(state.pruef.concat(maGr())).some(function(g){return gKey(g)===nk;});
+    if(ex){state.err="Eine Gruppe mit diesem Namen gibt es schon.";render();window.scrollTo(0,0);return;}}
+  await guard(async function(){
+    for(var i=0;i<(L||[]).length;i++){var x=L[i];
+      if(x.__ma){var m=Object.assign({},x.m);delete m.id;m.pruefart=name;await state.db.doc("maschinen/"+x.id).set(m);}
+      else{var r=Object.assign({},x);delete r.id;r.gruppe=name;await state.db.doc("pruefungen/"+x.id).set(r);}}
+    var gs=(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;});gs.push(name);
+    var d=Object.assign({},state.stamm,{pgruppen:gs});await state.db.doc("betrieb/stamm").set(d);
+  });
+  if(!state.err){var o=state.open.has("pg-"+k);state.open.delete("pg-"+k);if(o)state.open.add("pg-"+nk);if(state.gRen)delete state.gRen[k];flash("Gruppe umbenannt.");}
+}
 function delGroup(k){var gs=(state.stamm.pgruppen||[]).filter(function(g){return gKey(g)!==k;});setStamm({pgruppen:gs});}
 async function dissolveGroup(k,delEntries){
   await guard(async function(){
@@ -1185,6 +1200,9 @@ function grpAdd(g,k,L){
     h("label",{style:"display:flex;gap:10px;align-items:center;cursor:pointer"},h("input",{type:"checkbox",checked:!!state.gaMa[k],onchange:function(e){state.gaMa[k]=e.target.checked;render();}}),"Auch im Verzeichnis unter Maschinen eintragen"),
     state.gaMa[k]?h("label",{class:"f"},"Art der Maschine",h("select",{id:"gaart-"+k.replace(/[^a-z0-9]/g,"_"),value:state.gaArt[k]||MART[0],onchange:function(e){state.gaArt[k]=e.target.value;}},MART.map(function(a){return h("option",{value:a},a);}))):null,
     free.length?h("select",{onchange:function(e){var v=e.target.value;if(v)assignMachine(g,v,mo);}},[h("option",{value:""},"Maschine aus dem Verzeichnis zuordnen …")].concat(free.map(function(m){return h("option",{value:m.id},m.name+(m.pruefart?" (bisher: "+m.pruefart+")":""));}))):null,
+    (function(){state.gRen=state.gRen||{};
+      var ri=h("input",{type:"text",id:"gren-"+k.replace(/[^a-z0-9]/g,"_"),value:state.gRen[k]!==undefined?state.gRen[k]:g,oninput:function(e){state.gRen[k]=e.target.value;},onkeydown:function(e){if(e.key==="Enter"){e.preventDefault();renameGroup(k,ri.value,L);}}});
+      return h("label",{class:"f"},"Name der Gruppe",h("div",{class:"row"},ri,h("button",{class:"btn ghost sm",onclick:function(){renameGroup(k,ri.value,L);}},"Umbenennen")));})(),
     grpRemove(g,k,L));
 }
 function pGruppen(list){var b=gLabels(list);return Object.keys(b).map(function(k){return b[k];});}
